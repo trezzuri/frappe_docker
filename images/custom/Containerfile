@@ -127,6 +127,16 @@ USER frappe
 
 COPY --from=builder --chown=frappe:frappe /home/frappe/frappe-bench /home/frappe/frappe-bench
 
+# Trezzuri: proteção do listener de pubsub do RQ (rq 1.14.1 + redis-py 3.5.3 do Frappe 14).
+# A thread de pubsub do worker morre quando o valkey-queue é recriado; o .pth carrega o módulo
+# em todo processo Python do bench e ele corrige isso. Sem efeito fora do redis-py 3.5.x.
+# REMOVER no build da imagem do Frappe v16 (rq 2.6.1 já corrige na origem).
+COPY --chown=frappe:frappe resources/rq_pubsub_guard.py /home/frappe/rq_pubsub_guard.py
+RUN SITE_PACKAGES=$(/home/frappe/frappe-bench/env/bin/python -c 'import site; print(site.getsitepackages()[0])') \
+  && mv /home/frappe/rq_pubsub_guard.py "${SITE_PACKAGES}/rq_pubsub_guard.py" \
+  && echo 'import rq_pubsub_guard' > "${SITE_PACKAGES}/zz_rq_pubsub_guard.pth" \
+  && /home/frappe/frappe-bench/env/bin/python -c 'import redis.client as c; assert c.PubSubWorkerThread.run.__module__ == "rq_pubsub_guard", c.PubSubWorkerThread.run.__module__'
+
 WORKDIR /home/frappe/frappe-bench
 
 VOLUME [ \
